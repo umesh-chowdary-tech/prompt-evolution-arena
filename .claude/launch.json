@@ -1,0 +1,41 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "arena-mock",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["arena/arena.py", "--mock", "--mock-speed", "0.4"],
+      "port": 4900
+    },
+    {
+      "name": "arena-real-small",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["arena/arena.py", "--racers", "3", "--gens", "2", "--port", "4901"],
+      "port": 4901
+    },
+    {
+      "name": "arena-real",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["arena/arena.py", "--racers", "6", "--gens", "4", "--port", "4902"],
+      "port": 4902
+    },
+    {
+      "name": "arena-seed-mock",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["arena/arena.py", "--mock", "--mock-speed", "0.4", "--port", "4903", "--seed", "You are a coding agent. Fix the bug quickly."],
+      "port": 4903
+    },
+    {
+      "name": "arena-replay-real",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["arena/arena.py", "--replay", "arena/runs/20261128-161026.jsonl", "--port", "4904"],
+      "port": 4904
+    },
+    {
+      "name": "arena-ui",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["arena/arena.py", "--ui", "--no-browser", "--port", "4905"],
+      "port": 4905
+    }
+  ]
+}

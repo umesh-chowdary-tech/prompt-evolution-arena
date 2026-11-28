@@ -1,0 +1,1 @@
+slugify.py has a function slugify(title) that should turn any title into a clean URL slug (lowercase letters and digits joined by single hyphens, no leading/trailing hyphens). It is buggy. Fix slugify.py so it works for all titles, not just the examples in test_slugify.py.

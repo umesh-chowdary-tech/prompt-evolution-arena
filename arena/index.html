@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prompt Evolution Arena</title>
+<style>
+  :root {
+    --bg: #0b1020; --panel: #121a30; --panel2: #18223d; --line: #26324f; --text: #e6ebf5;
+    --muted: #8b97b3; --good: #22c55e; --bad: #ef4444; --warn: #f59e0b; --accent: #7c9cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 14px 20px;
+           border-bottom: 1px solid var(--line); background: var(--panel); }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .3px; }
+  h1 span { color: var(--accent); }
+  .chip { padding: 3px 10px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line);
+          color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .chip b { color: var(--text); }
+  .phase { font-weight: 700; text-transform: uppercase; letter-spacing: 1px; }
+  .phase.racing { color: var(--good); border-color: #1f5f3a; }
+  .phase.coaching { color: var(--warn); border-color: #6b4a12; }
+  .phase.done { color: var(--accent); }
+  .phase.error { color: var(--bad); border-color: #7f1d1d; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; padding: 16px 20px; }
+  @media (max-width: 1000px) { main { grid-template-columns: minmax(0, 1fr); } }
+  main > section, main > aside { min-width: 0; }
+  .task { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  .task b { color: var(--text); }
+
+  .lane { display: grid; grid-template-columns: 170px minmax(0, 1fr) 70px; gap: 10px; align-items: center;
+          padding: 8px 10px; margin-bottom: 8px; background: var(--panel); border: 1px solid var(--line);
+          border-radius: 10px; cursor: pointer; transition: border-color .2s; }
+  .lane:hover, .lane.sel { border-color: var(--accent); }
+  .who b { display: block; font-size: 14px; }
+  .who small { color: var(--muted); }
+  .ver { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 6px; background: var(--panel2);
+         color: var(--accent); margin-left: 4px; }
+  .lesson { display: block; color: var(--warn); font-size: 11px; margin-top: 2px; }
+
+  .track { position: relative; height: 64px; border-radius: 8px; overflow: hidden;
+           background: repeating-linear-gradient(90deg, transparent 0 46px, #1c2742 46px 48px), #0f1629; }
+  .track::after { content: ""; position: absolute; right: 18px; top: 0; bottom: 0; width: 10px;
+                  background: repeating-conic-gradient(#fff 0 25%, #111 0 50%) 0 0 / 10px 10px; opacity: .8; }
+  .ground { position: absolute; left: 0; right: 0; bottom: 8px; border-top: 2px dashed #2a3657; }
+  .runner { position: absolute; bottom: 9px; width: 40px; height: 44px; transition: left .7s ease-out, transform .5s;
+            transform-origin: 50% 100%; z-index: 2; }
+  .runner svg { width: 40px; height: 44px; overflow: visible; }
+  .running .runner svg { animation: bob .35s infinite alternate; }
+  .running .leg1 { animation: legA .35s infinite alternate; transform-origin: 16px 34px; }
+  .running .leg2 { animation: legB .35s infinite alternate; transform-origin: 24px 34px; }
+  @keyframes bob { to { transform: translateY(-4px); } }
+  @keyframes legA { from { transform: rotate(25deg); } to { transform: rotate(-25deg); } }
+  @keyframes legB { from { transform: rotate(-25deg); } to { transform: rotate(25deg); } }
+  .crashed .runner { transform: rotate(-80deg) translateX(-6px); }
+  .crashed .runner svg { filter: grayscale(.6); }
+  .boom { position: absolute; bottom: 30px; font-weight: 900; color: var(--bad); font-size: 13px;
+          text-shadow: 0 0 8px #000; animation: pop .4s ease-out; z-index: 3; }
+  .trophy { position: absolute; bottom: 30px; font-weight: 900; color: var(--good); font-size: 13px; z-index: 3;
+            animation: pop .4s ease-out; }
+  @keyframes pop { from { transform: scale(2.2); opacity: 0; } }
+  .passed .runner svg { animation: hop .5s infinite alternate; }
+  @keyframes hop { to { transform: translateY(-8px); } }
+  .survived .runner, .coaching .runner { transition: left .9s; }
+  .coaching .runner svg { animation: think 1s infinite; }
+  @keyframes think { 50% { transform: rotate(-8deg); } }
+  .bubble { position: absolute; top: 4px; max-width: 60%; font-size: 11px; color: #cfd8ee;
+            background: #1d2846; border: 1px solid #33426b; border-radius: 8px; padding: 1px 7px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 4; }
+  .meta { text-align: right; font-variant-numeric: tabular-nums; }
+  .meta .score { font-size: 20px; font-weight: 800; }
+  .meta small { display: block; color: var(--muted); font-size: 11px; }
+  .crash { grid-column: 2 / 4; color: #fca5a5; font-size: 12px; margin-top: -4px;
+           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+           margin-bottom: 14px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 0 0 8px; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .kpi { background: var(--panel2); border-radius: 8px; padding: 8px; text-align: center; }
+  .kpi b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .kpi small { color: var(--muted); font-size: 11px; }
+  .up { color: var(--good); } .down { color: var(--bad); }
+  #log { height: 220px; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; color: #b9c4dd; }
+  #log div { white-space: pre-wrap; }
+  #log .t { color: var(--muted); }
+  .prompt-v { border-left: 3px solid var(--line); padding: 4px 8px; margin: 6px 0; font-size: 12px; color: #c8d1e6; }
+  .prompt-v:last-child { border-color: var(--accent); color: var(--text); }
+  .prompt-v b { color: var(--accent); font-size: 11px; display: block; }
+  ins { background: #173b25; color: #b6f3c8; text-decoration: none; border-radius: 3px; }
+  .legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .empty { color: var(--muted); font-size: 12px; }
+  .evo { border-color: #33426b; }
+  .evo h2 small { color: var(--muted); font-weight: 400; }
+  .timeline { display: flex; overflow-x: auto; padding-bottom: 6px; align-items: stretch; }
+  .vcard { flex: 0 0 290px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
+           padding: 10px 12px; font-size: 12.5px; line-height: 1.55; color: #c8d1e6; }
+  .vcard.best { border-color: #eab308; box-shadow: 0 0 0 1px #eab308 inset; }
+  .vhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+  .vhead b { color: var(--accent); font-size: 13px; }
+  .delta { font-weight: 800; }
+  .arrow { flex: 0 0 34px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 22px; }
+  .chip-lesson { display: inline-block; background: #3a2a0a; color: #fcd34d; border-radius: 999px; padding: 1px 9px;
+                 font-size: 11px; margin-bottom: 6px; }
+  del { background: #3b1218; color: #fca5a5; text-decoration: line-through; border-radius: 3px; }
+  .control textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+                      border-radius: 8px; padding: 8px 10px; font: inherit; resize: vertical; }
+  .crow { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .crow select, .crow input { background: var(--bg); color: var(--text); border: 1px solid var(--line);
+                              border-radius: 6px; padding: 5px 6px; font: inherit; margin-left: 4px; }
+  .crow input[type=number] { width: 56px; }
+  .crow select#c-runs { max-width: 260px; }
+  .btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+         padding: 6px 14px; font: inherit; cursor: pointer; }
+  .btn.primary { background: #2f4bd8; border-color: #4a64f0; font-weight: 700; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .cmsg { color: var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Prompt Evolution <span>Arena</span></h1>
+  <span class="chip phase" id="phase">connecting</span>
+  <span class="chip">Generation <b id="gen">-</b></span>
+  <span class="chip">Task <b id="task">-</b></span>
+  <span class="chip">Mode <b id="mode">-</b></span>
+  <span class="chip">Step limit <b id="maxsteps">-</b></span>
+</header>
+<main>
+  <section>
+    <div class="panel evo">
+      <h2 id="ptitle">Prompt evolution</h2>
+      <div id="dna" class="empty">Prompt versions appear here as racers get coached.</div>
+    </div>
+    <div class="panel control">
+      <h2>Start a run</h2>
+      <textarea id="c-seed" rows="2" placeholder="Your starting prompt, e.g. 'You are a careful engineer. Fix the bug.' Leave empty to race the 6 built-in personalities."></textarea>
+      <div class="crow">
+        <label>Mode <select id="c-mode"><option value="mock">Mock (free, fast)</option><option value="real">Real (Claude Haiku)</option></select></label>
+        <label>Racers <input id="c-racers" type="number" min="2" max="8" value="6"></label>
+        <label>Generations <input id="c-gens" type="number" min="1" max="8" value="4"></label>
+        <button id="c-start" class="btn primary">Start</button>
+        <button id="c-stop" class="btn" disabled>Stop after this generation</button>
+      </div>
+      <div class="crow">
+        <label>Replay a recording <select id="c-runs"></select></label>
+        <button id="c-replay" class="btn">Replay</button>
+        <span id="c-msg" class="cmsg"></span>
+      </div>
+    </div>
+    <p class="task" id="tasktext"></p>
+    <div id="lanes"></div>
+  </section>
+  <aside>
+    <div class="panel">
+      <h2>Is it learning?</h2>
+      <div class="kpis">
+        <div class="kpi"><b id="k-pass">-</b><small>pass rate</small></div>
+        <div class="kpi"><b id="k-steps">-</b><small>avg steps</small></div>
+        <div class="kpi"><b id="k-score">-</b><small>avg score</small></div>
+      </div>
+      <svg id="chart" viewBox="0 0 330 140" width="100%" style="margin-top:10px"></svg>
+      <div class="legend"><span><i style="background:#2f6b47"></i>pass rate %</span>
+        <span><i style="background:var(--accent)"></i>avg score</span></div>
+    </div>
+    <div class="panel">
+      <h2>Race log</h2>
+      <div id="log"></div>
+    </div>
+  </aside>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let selected = null, last = null;
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function runnerSvg(color) {
+  return `<svg viewBox="0 0 40 44"><g class="leg1"><rect x="14" y="30" width="4" height="12" rx="2" fill="${color}" opacity=".8"/></g>
+    <g class="leg2"><rect x="22" y="30" width="4" height="12" rx="2" fill="${color}" opacity=".8"/></g>
+    <ellipse cx="20" cy="20" rx="14" ry="14" fill="${color}"/>
+    <circle cx="25" cy="16" r="4.2" fill="#fff"/><circle cx="26.3" cy="16" r="2" fill="#111"/>
+    <rect x="8" y="3" width="24" height="5" rx="2.5" fill="#0b1020" opacity=".55"/></svg>`;
+}
+
+function laneHtml(r, s) {
+  const max = s.maxSteps || 12;
+  let pct = Math.min(r.steps / max, 1) * 78;
+  if (r.status === "passed" || r.status === "survived") pct = 86;
+  if (r.status === "waiting" || r.status === "coaching") pct = 0;
+  const left = `calc(${pct}% + 4px)`;
+  const fx = r.status === "crashed" ? `<div class="boom" style="left:calc(${pct}% + 30px)">CRASH!</div>`
+           : r.status === "passed" ? `<div class="trophy" style="left:calc(${pct}% - 30px)">FINISH!</div>` : "";
+  const bubble = (r.said && r.status === "running") ? `<div class="bubble" style="left:calc(${Math.min(pct, 40)}% + 44px)">${esc(r.said)}</div>`
+               : (r.action && ["running","judging","coaching","survived"].includes(r.status))
+                 ? `<div class="bubble" style="left:calc(${Math.min(pct, 40)}% + 44px)">${esc(r.action)}</div>` : "";
+  const score = r.score == null ? "-" : r.score;
+  return `<div class="lane ${r.status} ${selected === r.id ? "sel" : ""}" data-id="${r.id}">
+    <div class="who"><b style="color:${r.color}">${esc(r.name)}<span class="ver">v${r.version}</span></b>
+      <small>${esc(r.status)}</small>${r.lesson ? `<span class="lesson">learned: ${esc(r.lesson)}</span>` : ""}</div>
+    <div class="track"><div class="ground"></div>${bubble}<div class="runner" style="left:${left}">${runnerSvg(r.color)}</div>${fx}</div>
+    <div class="meta"><span class="score">${score}</span><small>${r.steps} steps</small>
+      <small>${(r.tokens / 1000).toFixed(1)}k tok</small></div>
+    ${r.status === "crashed" && r.crash ? `<div class="crash">${esc(r.crash)}</div>` : ""}
+  </div>`;
+}
+
+function chart(h) {
+  const W = 330, H = 140, pad = 22, n = Math.max(h.length, 1);
+  const bw = (W - pad * 2) / Math.max(n, 4);
+  let g = `<line x1="${pad}" y1="${H - pad}" x2="${W - 4}" y2="${H - pad}" stroke="#26324f"/>`;
+  for (const v of [50, 100]) {
+    const y = H - pad - (v / 100) * (H - pad * 2);
+    g += `<line x1="${pad}" y1="${y}" x2="${W - 4}" y2="${y}" stroke="#1c2742" stroke-dasharray="3 3"/>
+          <text x="2" y="${y + 4}" fill="#8b97b3" font-size="9">${v}</text>`;
+  }
+  const pts = [];
+  h.forEach((x, i) => {
+    const cx = pad + bw * i + bw / 2;
+    const bh = (x.passRate / 100) * (H - pad * 2);
+    g += `<rect x="${cx - bw * .3}" y="${H - pad - bh}" width="${bw * .6}" height="${bh}" rx="3" fill="#2f6b47"/>
+          <text x="${cx}" y="${H - 6}" fill="#8b97b3" font-size="10" text-anchor="middle">G${x.gen}</text>`;
+    pts.push([cx, H - pad - Math.min(x.avgScore / 140, 1) * (H - pad * 2)]);
+  });
+  if (pts.length) {
+    g += `<polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="#7c9cff" stroke-width="2.5"/>`;
+    g += pts.map((p) => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="#7c9cff"/>`).join("");
+  } else {
+    g += `<text x="${W / 2}" y="${H / 2}" fill="#8b97b3" font-size="11" text-anchor="middle">waiting for generation 1 to finish</text>`;
+  }
+  $("chart").innerHTML = g;
+}
+
+function kpi(id, now, prev, fmt, higherIsBetter) {
+  let arrow = "";
+  if (prev != null && now !== prev) {
+    const better = higherIsBetter ? now > prev : now < prev;
+    arrow = ` <small class="${better ? "up" : "down"}">${now > prev ? "▲" : "▼"}</small>`;
+  }
+  $(id).innerHTML = fmt(now) + arrow;
+}
+
+function diffWords(a, b) {  // word-level LCS diff: removed = red strike, added = green
+  const A = a.split(/\s+/).filter(Boolean), B = b.split(/\s+/).filter(Boolean), n = A.length, m = B.length;
+  const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (A[i] === B[j]) { out.push(esc(A[i])); i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) out.push(`<del>${esc(A[i++])}</del>`);
+    else out.push(`<ins>${esc(B[j++])}</ins>`);
+  }
+  while (i < n) out.push(`<del>${esc(A[i++])}</del>`);
+  while (j < m) out.push(`<ins>${esc(B[j++])}</ins>`);
+  return out.join(" ");
+}
+
+function leader(s) {
+  let best = null, bestSc = -1;
+  for (const r of s.racers) {
+    const sc = r.scores && r.scores.length ? r.scores[r.scores.length - 1] : -1;
+    if (sc > bestSc) { bestSc = sc; best = r.id; }
+  }
+  return best;
+}
+
+function dna(s) {
+  const id = selected != null ? selected : leader(s);
+  const r = s.racers.find((x) => x.id === id);
+  if (!r) return;
+  const vs = r.prompts || [], scores = r.scores || [];
+  const vScore = (v) => scores[v.gen - 1];
+  let bestIdx = -1, bestSc = -1;
+  vs.forEach((v, i) => { const sc = vScore(v); if (sc != null && sc > bestSc) { bestSc = sc; bestIdx = i; } });
+  $("ptitle").innerHTML = `Prompt evolution: <span style="color:${r.color}">${esc(r.name)}</span>` +
+    (selected == null ? " <small>(current leader; click any racer to follow it)</small>" : "");
+  const W = 240, H = 40;
+  const pts = scores.map((sc, i) => [10 + i * ((W - 20) / Math.max(scores.length - 1, 1)), H - 6 - Math.min(sc / 140, 1) * (H - 12)]);
+  const spark = scores.length ? `<svg width="${W}" height="${H}" style="display:block;margin-bottom:6px">
+      <polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="${r.color}" stroke-width="2"/>
+      ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="${r.color}"><title>gen ${i + 1}: score ${scores[i]}</title></circle>`).join("")}
+    </svg>` : "";
+  const cards = vs.map((v, i) => {
+    const sc = vScore(v), prev = i ? vScore(vs[i - 1]) : null, d = sc != null && prev != null ? sc - prev : null;
+    const delta = d == null ? "" : ` <span class="delta" style="color:${d >= 0 ? "var(--good)" : "var(--bad)"}">${d >= 0 ? "+" : ""}${d}</span>`;
+    const chip = v.lesson ? `<div class="chip-lesson">learned: ${esc(v.lesson)}</div>`
+      : !i ? `<div class="chip-lesson" style="background:#1d2846;color:#9fb3ff">starting prompt</div>` : "";
+    return `${i ? '<div class="arrow">&rarr;</div>' : ""}<div class="vcard ${i === bestIdx ? "best" : ""}">
+      <div class="vhead"><b>v${i + 1} &middot; gen ${v.gen}${i === bestIdx ? " &middot; best" : ""}</b>
+      <span>${sc == null ? "racing..." : "score " + sc}${delta}</span></div>
+      ${chip}<div>${i ? diffWords(vs[i - 1].prompt, v.prompt) : esc(v.prompt)}</div></div>`;
+  }).join("");
+  $("dna").className = "";
+  $("dna").innerHTML = spark + `<div class="timeline">${cards}</div>`;
+}
+
+function render(s) {
+  $("phase").textContent = s.phase;
+  $("phase").className = "chip phase " + s.phase;
+  $("gen").textContent = `${s.generation || "-"} / ${s.generations || "-"}`;
+  $("task").textContent = s.task || "-";
+  $("mode").textContent = s.mode || "-";
+  $("maxsteps").textContent = s.maxSteps || "-";
+  $("tasktext").innerHTML = (s.seed ? `<b>Your starting prompt:</b> ${esc(s.seed)}<br>` : "") +
+    (s.taskText ? `<b>Challenge:</b> ${esc(s.taskText)}` : "");
+  $("lanes").innerHTML = s.racers.length ? s.racers.map((r) => laneHtml(r, s)).join("")
+    : `<div class="panel empty">Type a starting prompt above (or leave it empty for the built-in personalities), pick Mock or Real, and press Start.</div>`;
+  const running = ["starting", "racing", "coaching"].includes(s.phase);
+  $("c-start").disabled = running;
+  $("c-replay").disabled = running;
+  $("c-stop").disabled = !running || String(s.mode || "").startsWith("replay");
+  if (s.phase !== lastPhase) {
+    if (["done", "error", "idle"].includes(s.phase)) loadRuns();
+    lastPhase = s.phase;
+  }
+  const h = s.history || [], a = h[h.length - 1], b = h[h.length - 2];
+  if (a) {
+    kpi("k-pass", a.passRate, b?.passRate, (v) => v + "%", true);
+    kpi("k-steps", a.avgSteps, b?.avgSteps, (v) => v, false);
+    kpi("k-score", a.avgScore, b?.avgScore, (v) => v, true);
+  }
+  chart(h);
+  const log = $("log"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+  log.innerHTML = (s.log || []).map((l) => `<div><span class="t">${l.t.toFixed(0).padStart(4)}s</span> ${esc(l.msg)}</div>`).join("");
+  if (atBottom) log.scrollTop = log.scrollHeight;
+  dna(s);
+}
+
+$("lanes").addEventListener("click", (e) => {
+  const lane = e.target.closest(".lane");
+  if (!lane) return;
+  selected = Number(lane.dataset.id);
+  if (last) render(last);
+});
+
+let lastPhase = null;
+
+async function post(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify(body || {}) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+async function loadRuns() {
+  try {
+    const d = await (await fetch("/runs", { cache: "no-store" })).json();
+    const sel = $("c-runs"), cur = sel.value;
+    sel.innerHTML = d.runs.length
+      ? d.runs.map((r) => `<option value="${esc(r.file)}">${esc(r.file.replace(".jsonl", ""))} ${r.mock ? "(mock)" : "(real)"}</option>`).join("")
+      : `<option value="">no recordings yet</option>`;
+    if (cur && d.runs.some((r) => r.file === cur)) sel.value = cur;
+  } catch (e) { /* server restarting */ }
+}
+
+$("c-start").onclick = async () => {
+  $("c-msg").textContent = "";
+  try {
+    await post("/start", { seed: $("c-seed").value, mock: $("c-mode").value === "mock",
+                           racers: +$("c-racers").value, gens: +$("c-gens").value });
+    selected = null;
+  } catch (e) { $("c-msg").textContent = e.message; }
+};
+$("c-stop").onclick = async () => {
+  try { await post("/stop"); $("c-msg").textContent = "Stopping after this generation..."; }
+  catch (e) { $("c-msg").textContent = e.message; }
+};
+$("c-replay").onclick = async () => {
+  if (!$("c-runs").value) return;
+  $("c-msg").textContent = "";
+  try { await post("/replay", { file: $("c-runs").value, speed: 2 }); selected = null; }
+  catch (e) { $("c-msg").textContent = e.message; }
+};
+loadRuns();
+
+async function poll() {
+  try {
+    const res = await fetch("/state", { cache: "no-store" });
+    const txt = await res.text();
+    if (txt !== last?._raw) { last = JSON.parse(txt); last._raw = txt; render(last); }
+  } catch (e) { $("phase").textContent = "offline"; }
+  setTimeout(poll, 500);
+}
+poll();
+</script>
+</body>
+</html>

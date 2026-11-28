@@ -1,0 +1,1 @@
+duration.py has parse_duration(text), which should parse durations made of any combination of d/h/m/s units (e.g. '2h15m10s', '1d2h', case-insensitive, surrounding/inner spaces allowed) and return total seconds, raising ValueError for empty or malformed input. It is buggy. Fix duration.py so it handles every such input, not just the examples in test_duration.py.
