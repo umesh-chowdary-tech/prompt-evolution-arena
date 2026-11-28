@@ -584,7 +584,7 @@ def run_game(args):
     def init(d):
         d.update(mode="mock" if args.mock else "live (%s)" % args.model, generations=args.gens,
                  maxSteps=args.max_steps, startedAt=time.time(), seed=seed, history=[], log=[],
-                 phase="starting", generation=0, task="", taskText="")
+                 phase="starting", generation=0, task="", taskText="", demo=bool(getattr(args, "demo", False)))
         d["racers"] = [{"id": i, "name": n + ("" if i < len(SEED_RACERS) else " %d" % (i // len(SEED_RACERS) + 1)),
                         "color": c, "prompt": p, "version": 1, "status": "waiting", "steps": 0, "tokens": 0,
                         "cost": 0, "score": None, "crash": "", "action": "", "said": "", "lesson": "",
@@ -619,6 +619,8 @@ def run_game(args):
             time.sleep(0.15)
         for t in threads:
             t.join()
+        if getattr(args, "demo", False):
+            time.sleep(3)  # let the audience read the judge's verdicts
 
         racers = json.loads(STATE.snapshot()[1])["racers"]
         n = len(racers)
@@ -673,7 +675,7 @@ def run_game(args):
             u = new.get(str(r["id"]))
             if u:
                 STATE.log("Coach -> %s v%d learned: %s" % (r["name"], r["version"] + 1, u.get("lesson", "")))
-        time.sleep(1.5)
+        time.sleep(4 if getattr(args, "demo", False) else 1.5)  # demo: time to read the lessons
 
     STATE.update(lambda d: d.update(phase="done", totalCost=round(total_cost, 4)))
     STATE.log("Evolution complete. %s Recording: %s" % (
@@ -735,13 +737,18 @@ def launch(target, *a):
     return True
 
 
+DEMO_SEED = "You are a coding agent. Fix the bug quickly."
+
+
 def ui_start(req):
+    """Start a run from the page. A demo is always simulated (free, reliable) and paced for narration."""
     args = argparse.Namespace(**vars(BASE_ARGS))
-    args.mock = bool(req.get("mock", True))
-    args.seed = str(req.get("seed") or "").strip()[:2000]
-    args.racers = max(2, min(8, int(req.get("racers") or 6)))
-    args.gens = max(1, min(8, int(req.get("gens") or 4)))
-    args.mock_speed = 0.5
+    args.demo = bool(req.get("demo"))
+    args.mock = True if args.demo else bool(req.get("mock", True))
+    args.seed = str(req.get("seed") or "").strip()[:2000] or (DEMO_SEED if args.demo else "")
+    args.racers = 6 if args.demo else max(2, min(8, int(req.get("racers") or 6)))
+    args.gens = 4 if args.demo else max(1, min(8, int(req.get("gens") or 4)))
+    args.mock_speed = max(0.1, min(3.0, float(req.get("speed") or (1.3 if args.demo else 0.6))))
     return launch(run_game, args)
 
 

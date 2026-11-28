@@ -118,11 +118,51 @@
   .btn.primary { background: #2f4bd8; border-color: #4a64f0; font-weight: 700; }
   .btn:disabled { opacity: .45; cursor: not-allowed; }
   .cmsg { color: var(--warn); }
+  .control summary { cursor: pointer; list-style: none; }
+  .control summary::-webkit-details-marker { display: none; }
+  .control summary h2 { display: inline; }
+  .control summary::after { content: " \25BE"; color: var(--muted); }
+  .control:not([open]) summary::after { content: " \25B8  click to open"; font-size: 12px; }
+  .btn.demo { background: linear-gradient(90deg, #f59e0b, #ef4444); border: 0; color: #fff; font-weight: 800;
+              padding: 7px 18px; box-shadow: 0 0 14px #ef444455; }
+  .narrator { display: none; background: linear-gradient(90deg, #1b2547, #241b47); border: 1px solid #3b4a80;
+              border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; }
+  .narrator.on { display: block; }
+  .narrator .nt { font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: #9fb3ff; font-weight: 700; }
+  .narrator .nx { font-size: 16px; line-height: 1.45; margin-top: 4px; }
+  .narrator.big .nx { font-size: 20px; }
+  .pipeline { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+  @media (max-width: 700px) { .pipeline { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .pstep { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px;
+           font-size: 12px; color: var(--muted); transition: all .3s; }
+  .pstep b { display: block; color: var(--text); font-size: 13px; margin-bottom: 2px; }
+  .pstep.on { border-color: var(--accent); background: #1a2550; color: #c9d6ff; transform: translateY(-2px);
+              box-shadow: 0 0 0 2px #7c9cff55, 0 0 18px #7c9cff44; }
+  .results { background: linear-gradient(135deg, #13301f, #121a30); border: 1px solid #2f6b47; border-radius: 12px;
+             padding: 14px 16px; margin-bottom: 14px; }
+  .results h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; color: #86efac; }
+  .rgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .rbox { background: #0f1a2e; border-radius: 8px; padding: 8px 10px; }
+  .rbox small { color: var(--muted); display: block; font-size: 11px; }
+  .rbox b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .best-prompt { background: #0f1a2e; border: 1px dashed #eab308; border-radius: 8px; padding: 10px 12px;
+                 font-size: 13px; line-height: 1.5; }
+  .chg { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px;
+         margin-bottom: 8px; cursor: pointer; }
+  .chg:hover { border-color: var(--accent); }
+  .chg-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 4px; font-size: 13px; }
+  .chg-h .chip-lesson { margin: 0; }
+  .chg-s { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .chg-d { font-size: 12.5px; line-height: 1.55; color: #c8d1e6; }
+  .chg-kept, .chg-intro { color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+  .spot { animation: spot 1.6s ease-in-out infinite; border-radius: 12px; }
+  @keyframes spot { 50% { box-shadow: 0 0 0 3px #f59e0b88, 0 0 26px #f59e0b55; } }
 </style>
 </head>
 <body>
 <header>
   <h1>Prompt Evolution <span>Arena</span></h1>
+  <button id="demo-btn" class="btn demo" title="Narrated walkthrough with simulated agents: free, about a minute">&#9654; Demo</button>
   <span class="chip phase" id="phase">connecting</span>
   <span class="chip">Generation <b id="gen">-</b></span>
   <span class="chip">Task <b id="task">-</b></span>
@@ -131,17 +171,26 @@
 </header>
 <main>
   <section>
+    <div id="narrator" class="narrator"></div>
+    <div class="pipeline">
+      <div class="pstep" data-step="race"><b>1 &middot; Race</b><span>Agents fix the same bug, each led by its own prompt. One step = one action.</span></div>
+      <div class="pstep" data-step="judge"><b>2 &middot; Judge</b><span>Hidden tests check every fix. Fewer steps = higher score.</span></div>
+      <div class="pstep" data-step="select"><b>3 &middot; Survive</b><span>The top 2 keep their prompts unchanged.</span></div>
+      <div class="pstep" data-step="coach"><b>4 &middot; Coach</b><span>An LLM reads why the others crashed and rewrites their prompts.</span></div>
+    </div>
+    <div id="results"></div>
     <div class="panel evo">
       <h2 id="ptitle">Prompt evolution</h2>
       <div id="dna" class="empty">Prompt versions appear here as racers get coached.</div>
     </div>
-    <div class="panel control">
-      <h2>Start a run</h2>
+    <details class="panel control" id="c-panel" open>
+      <summary><h2>Start a run</h2></summary>
       <textarea id="c-seed" rows="2" placeholder="Your starting prompt, e.g. 'You are a careful engineer. Fix the bug.' Leave empty to race the 6 built-in personalities."></textarea>
       <div class="crow">
         <label>Mode <select id="c-mode"><option value="mock">Mock (free, fast)</option><option value="real">Real (Claude Haiku)</option></select></label>
         <label>Racers <input id="c-racers" type="number" min="2" max="8" value="6"></label>
         <label>Generations <input id="c-gens" type="number" min="1" max="8" value="4"></label>
+        <label>Speed <select id="c-speed"><option value="slow">Slow</option><option value="normal" selected>Normal</option><option value="fast">Fast</option></select></label>
         <button id="c-start" class="btn primary">Start</button>
         <button id="c-stop" class="btn" disabled>Stop after this generation</button>
       </div>
@@ -150,7 +199,7 @@
         <button id="c-replay" class="btn">Replay</button>
         <span id="c-msg" class="cmsg"></span>
       </div>
-    </div>
+    </details>
     <p class="task" id="tasktext"></p>
     <div id="lanes"></div>
   </section>
@@ -259,6 +308,44 @@ function diffWords(a, b) {  // word-level LCS diff: removed = red strike, added 
   return out.join(" ");
 }
 
+function latestChanges(s) {  // default view: every prompt the coach just rewrote, updating live
+  const el = $("dna"), n = s.racers.length;
+  const lastGen = (r) => { const v = r.prompts || []; return v.length ? v[v.length - 1].gen : 1; };
+  const g = Math.max(1, ...s.racers.map(lastGen));
+  el.className = "";
+  if (!n) {
+    $("ptitle").textContent = "Prompt evolution";
+    el.className = "empty";
+    el.textContent = "Prompt versions appear here as racers get coached.";
+    return;
+  }
+  if (g <= 1) {
+    $("ptitle").textContent = "Prompt evolution";
+    el.innerHTML = `<div class="chg-intro">${s.seed ? `All ${n} racers start from the same prompt: <b>${esc(s.seed)}</b>`
+      : "Each racer starts with its own personality prompt (click a racer to read it)."}<br>After each generation the coach
+      rewrites the losers' prompts. The changes appear here live, word by word.</div>`;
+    return;
+  }
+  const changed = s.racers.filter((r) => (r.prompts || []).length > 1 && lastGen(r) === g);
+  const kept = s.racers.filter((r) => !changed.includes(r));
+  $("ptitle").innerHTML = `Prompt evolution &middot; changes for generation ${g} <small>(click a row or racer for its full history)</small>`;
+  const rows = changed.map((r) => {
+    const v = r.prompts, prev = v[v.length - 2], cur = v[v.length - 1], sc = r.scores || [];
+    const before = sc[g - 2], after = sc[g - 1], b0 = before == null ? "?" : before;
+    const res = after != null
+      ? `${b0} → <b style="color:${after >= (before || 0) ? "var(--good)" : "var(--bad)"}">${after}</b> (${after - (before || 0) >= 0 ? "+" : ""}${after - (before || 0)})`
+      : r.status === "running" ? `${b0} → racing now (${r.steps} steps)` : `${b0} → next race`;
+    return `<div class="chg" data-id="${r.id}"><div class="chg-h"><b style="color:${r.color}">${esc(r.name)}</b>
+      <span class="ver">v${v.length - 1} → v${v.length}</span>
+      ${cur.lesson ? `<span class="chip-lesson">learned: ${esc(cur.lesson)}</span>` : ""}
+      <span class="chg-s">score ${res}</span></div>
+      <div class="chg-d">${diffWords(prev.prompt, cur.prompt)}</div></div>`;
+  }).join("");
+  el.innerHTML = rows + (kept.length ? `<div class="chg-kept">Kept unchanged this round (top scorers): ${kept.map((r) =>
+    `<b style="color:${r.color}">${esc(r.name)}</b>`).join(", ")}</div>` : "");
+  el.querySelectorAll(".chg").forEach((c) => { c.onclick = () => { selected = Number(c.dataset.id); render(last); }; });
+}
+
 function leader(s) {
   let best = null, bestSc = -1;
   for (const r of s.racers) {
@@ -269,15 +356,14 @@ function leader(s) {
 }
 
 function dna(s) {
-  const id = selected != null ? selected : leader(s);
-  const r = s.racers.find((x) => x.id === id);
-  if (!r) return;
+  const r = selected != null ? s.racers.find((x) => x.id === selected) : null;
+  if (!r) return latestChanges(s);
   const vs = r.prompts || [], scores = r.scores || [];
   const vScore = (v) => scores[v.gen - 1];
   let bestIdx = -1, bestSc = -1;
   vs.forEach((v, i) => { const sc = vScore(v); if (sc != null && sc > bestSc) { bestSc = sc; bestIdx = i; } });
   $("ptitle").innerHTML = `Prompt evolution: <span style="color:${r.color}">${esc(r.name)}</span>` +
-    (selected == null ? " <small>(current leader; click any racer to follow it)</small>" : "");
+    ` <small>(full history) <a href="#" id="back-latest" style="color:var(--accent)">back to this round's changes</a></small>`;
   const W = 240, H = 40;
   const pts = scores.map((sc, i) => [10 + i * ((W - 20) / Math.max(scores.length - 1, 1)), H - 6 - Math.min(sc / 140, 1) * (H - 12)]);
   const spark = scores.length ? `<svg width="${W}" height="${H}" style="display:block;margin-bottom:6px">
@@ -296,6 +382,7 @@ function dna(s) {
   }).join("");
   $("dna").className = "";
   $("dna").innerHTML = spark + `<div class="timeline">${cards}</div>`;
+  $("back-latest").onclick = (e) => { e.preventDefault(); selected = null; render(last); };
 }
 
 function render(s) {
@@ -310,6 +397,19 @@ function render(s) {
   $("lanes").innerHTML = s.racers.length ? s.racers.map((r) => laneHtml(r, s)).join("")
     : `<div class="panel empty">Type a starting prompt above (or leave it empty for the built-in personalities), pick Mock or Real, and press Start.</div>`;
   const running = ["starting", "racing", "coaching"].includes(s.phase);
+  $("demo-btn").disabled = running;
+  const [nt, nx] = narration(s);
+  $("narrator").className = "narrator" + (nt ? " on" : "") + (s.demo ? " big" : "");
+  $("narrator").innerHTML = nt ? `<div class="nt">${esc(nt)}</div><div class="nx">${esc(nx)}</div>` : "";
+  const step = stepOf(s);
+  document.querySelectorAll(".pstep").forEach((el) =>
+    el.classList.toggle("on", el.dataset.step === step || (step === "coach" && el.dataset.step === "select")));
+  results(s);
+  const spot = !s.demo ? "" : step === "race" || step === "judge" ? "lanes" : step === "coach" ? "evo"
+             : s.phase === "done" ? "results" : "";
+  $("lanes").classList.toggle("spot", spot === "lanes");
+  document.querySelector(".evo").classList.toggle("spot", spot === "evo");
+  $("results").classList.toggle("spot", spot === "results");
   $("c-start").disabled = running;
   $("c-replay").disabled = running;
   $("c-stop").disabled = !running || String(s.mode || "").startsWith("replay");
@@ -333,11 +433,75 @@ function render(s) {
 $("lanes").addEventListener("click", (e) => {
   const lane = e.target.closest(".lane");
   if (!lane) return;
-  selected = Number(lane.dataset.id);
+  const id = Number(lane.dataset.id);
+  selected = selected === id ? null : id;  // click again to go back to this round's changes
   if (last) render(last);
 });
 
 let lastPhase = null;
+const SPEED = { slow: 1.4, normal: 0.6, fast: 0.25 }, REPLAY_SPEED = { slow: 1, normal: 2, fast: 4 };
+
+function stepOf(s) {
+  if (s.phase === "coaching") return "coach";
+  if (s.phase !== "racing") return null;
+  return s.racers.some((r) => r.status === "running" || r.status === "waiting") ? "race" : "judge";
+}
+
+function narration(s) {
+  const n = s.racers.length, g = s.generation, task = s.task ? `${s.task}.py` : "a file";
+  const mock = String(s.mode || "").includes("mock");
+  const who = s.seed ? `${n} copies of the same starting prompt` : `${n} agents, each with its own personality prompt,`;
+  const step = stepOf(s);
+  if (s.phase === "idle") return ["Welcome", "Press ▶ Demo for a one-minute narrated walkthrough, or set up your own run below."];
+  if (s.phase === "starting") return ["Getting ready", "Setting up the race..."];
+  if (s.phase === "error") return ["Something went wrong", "See the race log at the bottom of the page."];
+  if (s.phase === "done") {
+    const h = s.history || [], a = h[0], b = h[h.length - 1];
+    return ["Finished", a && b ? `Over ${h.length} generations the pass rate went ${a.passRate}% → ${b.passRate}% and the average score ${a.avgScore} → ${b.avgScore}. The model never changed: only the prompts (the instructions) evolved.` : "Run finished."];
+  }
+  if (step === "race" && g === 1)
+    return ["Generation 1 · Race", `${who} race to fix a buggy ${task}. Each step forward is one action: read a file, edit code, or run tests.` +
+      (mock ? " (These agents are simulated so the demo is fast and free. Mode: Real runs live Claude Haiku agents.)" : "")];
+  if (step === "race") return [`Generation ${g} · Race`, `The coached prompts now race on a different bug (${task}). Did the lessons help? Watch the scores.`];
+  if (step === "judge") {
+    const p = s.racers.filter((r) => r.status === "passed").length;
+    return [`Generation ${g} · Judge`, `Hidden tests the agents never saw check every fix: ${p} of ${n} passed. CRASH means the fix broke on tricky inputs. Fewer steps earns a higher score.`];
+  }
+  if (step === "coach") return [`Generation ${g} · Survive & coach`, `The top 2 keep their prompts. A coach LLM reads why each of the others crashed and rewrites its prompt: see the yellow "learned" notes and the green new words in Prompt evolution.`];
+  return ["", ""];
+}
+
+function results(s) {
+  const el = $("results"), h = s.history || [];
+  if (s.phase !== "done" || !h.length || !s.racers.length) { el.className = ""; el.innerHTML = ""; return; }
+  const a = h[0], b = h[h.length - 1];
+  let best = null, glow = null;
+  for (const r of s.racers) {
+    const sc = r.scores || [], last = sc.length ? sc[sc.length - 1] : 0, first = sc.length ? sc[0] : 0;
+    if (!best || last > best.last) best = { r, last };
+    if (!glow || last - first > glow.d) glow = { r, d: last - first };
+  }
+  const box = (label, x, y, suf, higher) => {
+    const good = higher ? y >= x : y <= x;
+    return `<div class="rbox"><small>${label}</small><b>${x}${suf} → <span style="color:${good ? "var(--good)" : "var(--bad)"}">${y}${suf}</span></b></div>`;
+  };
+  el.className = "results";
+  el.innerHTML = `<h2>Results</h2><div class="rgrid">${box("Pass rate", a.passRate, b.passRate, "%", true)}${box("Average score", a.avgScore, b.avgScore, "", true)}${box("Average steps", a.avgSteps, b.avgSteps, "", false)}</div>
+    <div style="font-size:13px;margin-bottom:6px">Best prompt: <b style="color:${best.r.color}">${esc(best.r.name)}</b> (score ${best.last})${glow && glow.d > 0 ? ` &middot; biggest improvement: <b style="color:${glow.r.color}">${esc(glow.r.name)}</b> +${glow.d}` : ""}
+    <button class="btn" id="copy-best" style="padding:3px 10px;margin-left:6px">Copy best prompt</button></div>
+    <div class="best-prompt">${esc(best.r.prompt)}</div>`;
+  $("copy-best").onclick = () => navigator.clipboard.writeText(best.r.prompt).then(() => { $("copy-best").textContent = "Copied!"; });
+}
+
+$("demo-btn").onclick = async () => {
+  $("c-msg").textContent = "";
+  try {
+    await post("/start", { demo: true, seed: $("c-seed").value });
+    selected = null;
+    $("c-panel").open = false;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch (e) { $("c-panel").open = true; $("c-msg").textContent = e.message; }
+};
 
 async function post(path, body) {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
@@ -362,8 +526,9 @@ $("c-start").onclick = async () => {
   $("c-msg").textContent = "";
   try {
     await post("/start", { seed: $("c-seed").value, mock: $("c-mode").value === "mock",
-                           racers: +$("c-racers").value, gens: +$("c-gens").value });
+                           racers: +$("c-racers").value, gens: +$("c-gens").value, speed: SPEED[$("c-speed").value] });
     selected = null;
+    $("c-panel").open = false;
   } catch (e) { $("c-msg").textContent = e.message; }
 };
 $("c-stop").onclick = async () => {
@@ -373,7 +538,7 @@ $("c-stop").onclick = async () => {
 $("c-replay").onclick = async () => {
   if (!$("c-runs").value) return;
   $("c-msg").textContent = "";
-  try { await post("/replay", { file: $("c-runs").value, speed: 2 }); selected = null; }
+  try { await post("/replay", { file: $("c-runs").value, speed: REPLAY_SPEED[$("c-speed").value] }); selected = null; $("c-panel").open = false; }
   catch (e) { $("c-msg").textContent = e.message; }
 };
 loadRuns();

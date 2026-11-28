@@ -26,15 +26,30 @@ measurably get better. It's the "many dinos learning in parallel" demo, but for 
    short "lesson learned". If the reply has no usable JSON, a rule-based coach steps in.
 5. Next generation, next task (tasks rotate so prompts must generalise).
 
-The right-hand panel answers "is it learning?": pass rate and average score per generation,
-plus **Prompt DNA**, which shows each racer's prompt history with the new words highlighted.
+The page explains itself while it runs:
+- A **narrator line** says what's happening in plain words.
+- A **Race → Judge → Survive → Coach** strip lights up the current step.
+- **Prompt evolution**, at the top, shows every prompt the coach just rewrote: old → new as a word diff (removed words red, added words green), the lesson learned, and the score before → after. Click a racer to see its full history.
+- **"Is it learning?"** charts the pass rate and average score per generation.
+- A **Results** card at the end shows the improvement and the best prompt, with a Copy button.
 
 ## Run it
 
+**Easiest:** double-click `Start Arena.bat` in this folder. Your browser opens the arena, and everything runs from the page:
+- **▶ Demo:** a one-minute narrated walkthrough with simulated agents, made for showing others.
+- **Start a run:**
+  - Type your own starting prompt, or leave it empty for the 6 built-in personalities.
+  - Pick Mock or Real (live Claude Haiku), and set racers, generations and speed.
+  - Press Start. **Stop after this generation** ends a run early.
+- **Replay a recording:** play back any earlier run, including the real Haiku runs.
+
+From a terminal, if you prefer:
+
 ```powershell
 cd "G:\Personal Projects\TEST\arena"
-python arena.py --mock            # simulated racers, no LLM calls: safe for demos
-python arena.py                   # real racers (needs the claude CLI signed in)
+python arena.py                   # opens the page (same as Start Arena.bat)
+python arena.py --mock            # a simulated run straight away, no LLM calls
+python arena.py --racers 6 --gens 4   # a real run straight away (needs the claude CLI signed in)
 python arena.py --replay runs\<file>.jsonl   # replay a recorded run on stage
 python arena.py --seed "<prompt>" # every racer starts from your own prompt, then they evolve apart
 python -m unittest test_arena -v  # engine tests (no LLM calls)
