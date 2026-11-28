@@ -551,6 +551,16 @@ class RunRealRacerTest(unittest.TestCase):
         self.assertEqual(r["crash"], "timed out after 2s")
         self.assertLess(secs, 20)
 
+    def test_slow_cli_startup_does_not_count_against_the_racer(self):
+        r, _ = self.race("slowstart", timeout=2)  # 3 s to start, then done well within 2 s
+        self.assertEqual((r["steps"], r["crash"]), (1, ""))
+
+    def test_a_cli_that_never_starts_is_stopped(self):
+        with mock.patch.object(arena, "STARTUP_GRACE", 1):
+            r, secs = self.race("nostart", timeout=30)
+        self.assertEqual(r["crash"], "claude CLI didn't start within 1s")
+        self.assertLess(secs, 15)
+
     def test_racer_that_quits_without_a_result(self):
         r, _ = self.race("quit")
         self.assertEqual(r["crash"], "agent quit without finishing (exit code 3)")
