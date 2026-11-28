@@ -36,6 +36,12 @@
       "runtimeExecutable": "python",
       "runtimeArgs": ["arena/arena.py", "--ui", "--no-browser", "--port", "4905"],
       "port": 4905
+    },
+    {
+      "name": "arena-ui-check",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["arena/arena.py", "--ui", "--no-browser", "--port", "4906"],
+      "port": 4906
     }
   ]
 }

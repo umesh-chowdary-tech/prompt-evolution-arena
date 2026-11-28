@@ -169,6 +169,7 @@ TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache
 API_ERRORS = {"authentication_failed": "claude CLI is not signed in", "rate_limit": "hit the usage limit",
               "billing_error": "billing error", "server_error": "API server error"}
 DENIED = " [denied]"
+STARTUP_GRACE = 180  # seconds a racer's CLI may take to start before its --timeout clock begins
 CD_PREFIX = re.compile(r"""^\s*cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*""")
 
 
@@ -202,7 +203,7 @@ class StreamTally:
 
     def __init__(self):
         self.steps, self.tokens, self.cost, self.denied = 0, 0, 0.0, 0
-        self.actions, self.crash, self.finished = [], "", False
+        self.actions, self.crash, self.finished, self.started = [], "", False, False
         self._msg_tokens, self._tool_pos = {}, {}
 
     def feed(self, ev):
@@ -279,14 +280,20 @@ def run_real_racer(idx, racer, task, wd, args):
                                 text=True, encoding="utf-8", errors="replace")
     except OSError as e:
         return dict(tally.summary(), crash="could not start claude: %s" % e)
-    timed_out = threading.Event()
+    timed_out = []
 
-    def kill_slow():
-        timed_out.set()
-        kill_tree(proc)
-    killer = threading.Timer(args.timeout, kill_slow)
-    killer.daemon = True
-    killer.start()
+    def kill_slow(why):
+        if not timed_out:
+            timed_out.append(why)
+            kill_tree(proc)
+
+    def arm(seconds, why):
+        t = threading.Timer(seconds, kill_slow, (why,))
+        t.daemon = True
+        t.start()
+        return t
+    # The racer's clock starts once its CLI is up: on a busy machine startup alone can take a minute.
+    killer = arm(STARTUP_GRACE, "claude CLI didn't start within %ds" % STARTUP_GRACE)
     try:
         for line in proc.stdout:
             try:
@@ -295,6 +302,10 @@ def run_real_racer(idx, racer, task, wd, args):
                 continue
             if not isinstance(ev, dict):
                 continue
+            if ev.get("type") == "system" and ev.get("subtype") == "init" and not tally.started:
+                tally.started = True
+                killer.cancel()
+                killer = arm(args.timeout, "timed out after %ds" % args.timeout)
             upd = tally.feed(ev)
             if upd:
                 racer_update(idx, **upd)
@@ -309,8 +320,8 @@ def run_real_racer(idx, racer, task, wd, args):
         except subprocess.TimeoutExpired:
             kill_tree(proc)
         proc.stdout.close()
-    if timed_out.is_set() and not tally.crash:
-        tally.crash = "timed out after %ds" % args.timeout
+    if timed_out and not tally.crash:
+        tally.crash = timed_out[0]
     elif not tally.finished and not tally.crash:
         tally.crash = "agent quit without finishing (exit code %s)" % proc.returncode
     return tally.summary()

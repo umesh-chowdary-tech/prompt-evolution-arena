@@ -10,8 +10,11 @@ import shutil
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import unittest
+import urllib.error
+import urllib.request
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -496,8 +499,9 @@ import json, sys, time
 mode = sys.argv[1]
 def emit(ev):
     print(json.dumps(ev), flush=True)
+time.sleep({"slowstart": 3, "nostart": 60}.get(mode, 0))  # CLI startup before its init event
 emit({"type": "system", "subtype": "init"})
-calls = {"ok": 1, "steps": 30, "hang": 1, "quit": 1}[mode]
+calls = {"ok": 1, "steps": 30, "hang": 1, "quit": 1, "slowstart": 1, "nostart": 1}[mode]
 for i in range(calls):
     emit({"type": "assistant", "message": {"id": "m%d" % i, "usage": {"output_tokens": 10},
           "content": [{"type": "tool_use", "id": "t%d" % i, "name": "Read", "input": {"file_path": "a.py"}}]}})
@@ -556,6 +560,208 @@ class RunRealRacerTest(unittest.TestCase):
         with mock.patch.object(arena, "racer_cmd", return_value=[os.path.join(self.wd, "no-such-claude.exe")]):
             r = arena.run_real_racer(0, {"prompt": "p"}, {"text": "t"}, self.wd, args)
         self.assertTrue(r["crash"].startswith("could not start claude"), r["crash"])
+
+
+def game_args(**kw):
+    """The options main() would parse, for driving run_game() and ui_start() directly."""
+    base = dict(mock=True, racers=3, gens=2, tasks="slugify,roman,duration", model="haiku", coach_model="haiku",
+                max_steps=12, timeout=240, survivors=2, port=0, mock_speed=0.0, replay=None, claude="claude",
+                no_serve=True, seed=None, seed_file=None, ui=False, no_browser=True)
+    base.update(kw)
+    return argparse.Namespace(**base)
+
+
+class GameTest(unittest.TestCase):
+    """run_game() end to end with simulated racers, recording into a temp folder."""
+
+    def setUp(self):
+        self.runs = tempfile.mkdtemp(prefix="arena-runs-")
+        self.addCleanup(shutil.rmtree, self.runs, True)
+        # HERE too: run_game logs the recording path relative to it, and Windows can't relate C: to G:.
+        for patcher in (mock.patch.object(arena, "RUNS_DIR", self.runs),
+                        mock.patch.object(arena, "HERE", os.path.dirname(self.runs)),
+                        mock.patch.dict(arena.STATE.data), mock.patch("builtins.print")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        arena.STOP.clear()
+        self.addCleanup(arena.STOP.clear)
+
+    def play(self, **kw):
+        arena.run_game(game_args(**kw))
+        time.sleep(0.6)  # let the recorder write its last frame
+        return arena.STATE.data
+
+    def test_seed_mode_starts_every_racer_from_your_prompt(self):
+        seed = "You are a careful engineer. Fix the bug."
+        s = self.play(seed="  %s  " % seed, racers=3, gens=1)
+        self.assertEqual(s["seed"], seed)
+        self.assertEqual([r["name"] for r in s["racers"]], ["Copy A", "Copy B", "Copy C"])
+        for r in s["racers"]:
+            self.assertEqual(r["prompts"][0], {"gen": 1, "prompt": seed})
+        self.assertEqual(len({r["color"] for r in s["racers"]}), 3)
+
+    def test_persona_mode_uses_the_built_in_racers(self):
+        s = self.play(racers=3, gens=1)
+        self.assertEqual(s["seed"], "")
+        self.assertEqual([r["name"] for r in s["racers"]], ["Speedy Sam", "Careful Carla", "Rewrite Rex"])
+
+    def test_a_full_game_is_coached_and_recorded(self):
+        s = self.play(seed="You are Max. Fix the bug.", racers=4, gens=3)
+        self.assertEqual(s["phase"], "done")
+        self.assertEqual([h["task"] for h in s["history"]], ["slugify", "roman", "duration"])
+        for r in s["racers"]:
+            self.assertEqual(len(r["scores"]), 3)
+        coached = [p for r in s["racers"] for p in r["prompts"][1:]]
+        self.assertTrue(coached, "the losers should have been coached")
+        for p in coached:
+            self.assertIn(p["gen"], (2, 3))
+            self.assertTrue(p["prompt"])
+            self.assertTrue(p["lesson"])
+        files = os.listdir(self.runs)
+        self.assertEqual(len(files), 1, files)
+        self.assertTrue(files[0].endswith("-mock.jsonl"))
+        with open(os.path.join(self.runs, files[0]), encoding="utf-8") as f:
+            last = [json.loads(line) for line in f if line.strip()][-1]["state"]
+        self.assertEqual((last["phase"], len(last["history"])), ("done", 3))
+
+    def test_the_top_racers_survive_unchanged(self):
+        s = self.play(racers=4, gens=2, survivors=2)
+        self.assertEqual(sorted(r["version"] for r in s["racers"]), [1, 1, 2, 2])
+
+    def test_stop_after_this_generation(self):
+        race_one = arena.race_one
+
+        def race_then_press_stop(*a):
+            race_one(*a)
+            arena.STOP.set()
+        with mock.patch.object(arena, "race_one", race_then_press_stop):
+            s = self.play(racers=2, gens=4)
+        self.assertEqual((s["phase"], len(s["history"])), ("done", 1))
+        self.assertIn("Stopped from the page after generation 1.", [l["msg"] for l in s["log"]])
+
+
+class UiStartTest(unittest.TestCase):
+    """What the page's Start and Demo buttons turn into."""
+
+    def start(self, req, base=None):
+        base = base or game_args(mock=False, racers=6, gens=4, mock_speed=1.0)
+        with mock.patch.object(arena, "BASE_ARGS", base), \
+                mock.patch.object(arena, "launch", return_value=True) as launch:
+            self.assertTrue(arena.ui_start(req))
+        target, args = launch.call_args[0]
+        self.assertIs(target, arena.run_game)
+        return args
+
+    def test_real_run_from_your_prompt(self):
+        a = self.start({"seed": "  You are Ada.  ", "mock": False, "racers": 8, "gens": 6})
+        self.assertEqual((a.seed, a.mock, a.racers, a.gens, a.demo), ("You are Ada.", False, 8, 6, False))
+
+    def test_defaults_to_a_free_simulated_run_of_the_personalities(self):
+        a = self.start({})
+        self.assertEqual((a.mock, a.seed, a.racers, a.gens), (True, "", 6, 4))
+
+    def test_limits_are_clamped(self):
+        a = self.start({"racers": 50, "gens": -3, "speed": 99, "seed": "x" * 5000})
+        self.assertEqual((a.racers, a.gens, a.mock_speed, len(a.seed)), (8, 1, 3.0, 2000))
+        a = self.start({"racers": 1, "gens": 99, "speed": 0.01})
+        self.assertEqual((a.racers, a.gens, a.mock_speed), (2, 8, 0.1))
+
+    def test_demo_is_always_simulated_and_has_a_prompt(self):
+        a = self.start({"demo": True, "mock": False, "racers": 8, "gens": 8})
+        self.assertEqual((a.demo, a.mock, a.racers, a.gens, a.seed), (True, True, 6, 4, arena.DEMO_SEED))
+
+    def test_page_choices_do_not_change_the_command_line_options(self):
+        base = game_args(mock=False, racers=6, seed=None)
+        self.start({"mock": True, "racers": 3, "seed": "You are Ada."}, base=base)
+        self.assertEqual((base.mock, base.racers, base.seed), (False, 6, None))
+
+
+class LaunchTest(unittest.TestCase):
+    def test_one_run_at_a_time(self):
+        release = threading.Event()
+        with mock.patch.dict(arena.RUN, {"thread": None}):
+            arena.STOP.set()
+            self.assertTrue(arena.launch(release.wait, 5))
+            self.assertFalse(arena.STOP.is_set())  # a new run clears an old "stop" request
+            self.assertTrue(arena.busy())
+            self.assertFalse(arena.launch(release.wait, 5))  # the page shows this as a 409
+            release.set()
+            arena.RUN["thread"].join(5)
+            self.assertFalse(arena.busy())
+            self.assertTrue(arena.launch(lambda: None))
+            arena.RUN["thread"].join(5)
+
+
+class ServerTest(unittest.TestCase):
+    """The page's HTTP API, on a throwaway port."""
+
+    def setUp(self):
+        runs = tempfile.mkdtemp(prefix="arena-runs-")
+        self.addCleanup(shutil.rmtree, runs, True)
+        with open(os.path.join(runs, "20260101-000000-mock.jsonl"), "w", encoding="utf-8") as f:
+            f.write("{}\n")
+        for patcher in (mock.patch.object(arena, "RUNS_DIR", runs), mock.patch.dict(arena.RUN, {"thread": None})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        srv = arena.ThreadingHTTPServer(("127.0.0.1", 0), arena.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        self.addCleanup(arena.STOP.clear)
+        self.base = "http://127.0.0.1:%d" % srv.server_address[1]
+
+    def get(self, path):
+        with urllib.request.urlopen(self.base + path, timeout=5) as r:
+            return r.status, r.headers.get("Content-Type"), r.read()
+
+    def post(self, path, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(self.base + path, data=data, method="POST", headers={"Content-Type": ctype})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+
+    def test_page_state_and_recordings(self):
+        code, ctype, body = self.get("/")
+        self.assertEqual(code, 200)
+        self.assertIn("text/html", ctype)
+        self.assertIn(b"Prompt Evolution", body)
+        self.assertIn("phase", json.loads(self.get("/state")[2]))
+        self.assertEqual(json.loads(self.get("/runs")[2]),
+                         {"runs": [{"file": "20260101-000000-mock.jsonl", "mock": True}], "busy": False})
+
+    def test_unknown_paths_are_404(self):
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            self.get("/secret")
+        self.assertEqual(cm.exception.code, 404)
+        self.assertEqual(self.post("/nope", {})[0], 404)
+
+    def test_posts_must_be_json(self):  # so a plain cross-site form can't start runs
+        self.assertEqual(self.post("/start", {}, ctype="text/plain")[0], 415)
+        self.assertEqual(self.post("/start", b"{not json")[0], 400)
+
+    def test_start_then_409_while_a_run_is_going(self):
+        with mock.patch.object(arena, "ui_start", side_effect=[True, False]) as start:
+            self.assertEqual(self.post("/start", {"seed": "You are Ada.", "mock": True}), (200, {"ok": True, "error": ""}))
+            code, body = self.post("/start", {})
+        self.assertEqual(code, 409)
+        self.assertEqual(body["error"], "a run is already going")
+        self.assertEqual(start.call_args_list[0][0][0], {"seed": "You are Ada.", "mock": True})
+
+    def test_replay_only_plays_files_from_the_runs_folder(self):
+        for bad in ("../arena.py", "..\\x.jsonl", "nope.jsonl", "20260101-000000-mock.txt", ""):
+            self.assertEqual(self.post("/replay", {"file": bad})[0], 400, bad)
+        with mock.patch.object(arena, "launch", return_value=True) as launch:
+            self.assertEqual(self.post("/replay", {"file": "20260101-000000-mock.jsonl", "speed": 4})[0], 200)
+        target, path, speed = launch.call_args[0]
+        self.assertIs(target, arena.replay)
+        self.assertEqual((os.path.basename(path), speed), ("20260101-000000-mock.jsonl", 4.0))
+
+    def test_stop_after_this_generation(self):
+        self.assertEqual(self.post("/stop", {}), (200, {"ok": True, "error": ""}))
+        self.assertTrue(arena.STOP.is_set())
 
 
 if __name__ == "__main__":
